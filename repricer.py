@@ -2,6 +2,7 @@
 
 import json
 import logging
+import math
 import os
 import sys
 from datetime import datetime
@@ -18,6 +19,9 @@ logging.basicConfig(
     handlers=[logging.StreamHandler(sys.stdout)],
 )
 logger = logging.getLogger(__name__)
+
+# Percentage of the strategy price for each condition. config.json can override these.
+DEFAULT_CONDITION_PERCENT = {"NM": 100.0, "LP": 100.0, "MP": 95.0, "HP": 55.0, "DMG": 40.0}
 
 
 class SimpleManaPoolPricer:
@@ -84,6 +88,10 @@ class SimpleManaPoolPricer:
         pricing_config = config.get("pricing", {})
         self.dry_run = pricing_config.get("dry_run", True)
         self.pricing_strategy = pricing_config.get("strategy", "lp_plus")
+        self.condition_percent = {
+            **DEFAULT_CONDITION_PERCENT,
+            **pricing_config.get("condition_percent", {}),
+        }
         self.lp_floor_percent = pricing_config.get("lp_floor_percent", 100.0)
         self.min_price = pricing_config.get("min_price", 0.01)
         self.max_reduction_percent = pricing_config.get("max_reduction_percent", 5.0)
@@ -98,6 +106,8 @@ class SimpleManaPoolPricer:
         logger.info(f"Email: {self.email}")
         logger.info(f"Dry Run: {self.dry_run}")
         logger.info(f"Pricing Strategy: {self.pricing_strategy}")
+        percents = ", ".join(f"{c} {p:g}%" for c, p in self.condition_percent.items())
+        logger.info(f"Condition Percent: {percents}")
         logger.info(f"LP+ Floor: {self.lp_floor_percent}%")
         logger.info(f"Min Price: ${self.min_price}")
         logger.info(f"Max Reduction: {self.max_reduction_percent}%")
@@ -198,6 +208,7 @@ class SimpleManaPoolPricer:
     def calculate_new_price(
         self,
         current_price: float,
+        condition: str,
         nm_price: float | None,
         lp_plus_price: float | None,
         general_price: float | None = None,
@@ -239,6 +250,12 @@ class SimpleManaPoolPricer:
                 if new_price < lp_floor:
                     new_price = lp_floor
                     reason += f" (LP+ floor: ${lp_floor:.2f})"
+
+        percent = self.condition_percent[condition]
+        # The general price is already the lowest price in any condition.
+        if percent != 100 and self.pricing_strategy != "general_low":
+            new_price *= percent / 100.0
+            reason += f" ({condition}: {percent:g}%)"
 
         if new_price < self.min_price:
             new_price = self.min_price
@@ -311,7 +328,7 @@ class SimpleManaPoolPricer:
                 general_price = self._get_general_price(card_data, finish)
 
                 new_price, reason = self.calculate_new_price(
-                    current_price, nm_price, lp_plus_price, general_price
+                    current_price, condition, nm_price, lp_plus_price, general_price
                 )
 
                 if new_price is None:
@@ -319,8 +336,9 @@ class SimpleManaPoolPricer:
                     continue
 
                 new_price = round(new_price, 2)
+                new_price_cents = round(new_price * 100)
 
-                if abs(new_price - current_price) < 0.01:
+                if new_price_cents == item.get("price_cents", 0):
                     stats["no_change"] += 1
                     continue
 
@@ -335,7 +353,7 @@ class SimpleManaPoolPricer:
                         "finish_id": finish,
                         "condition_id": condition,
                         "language_id": language,
-                        "price_cents": int(new_price * 100),
+                        "price_cents": new_price_cents,
                         "quantity": item.get("quantity", 0),
                         "_name": name,
                         "_set": set_code,
@@ -367,6 +385,12 @@ class SimpleManaPoolPricer:
 
         return updates
 
+    def _remove_fee(self, price_cents: float) -> float:
+        """Return the listed price in dollars for an API price that includes the fee."""
+        # Mana Pool rounds down when it adds the fee, so round up to undo it.
+        # The inner round() removes float noise.
+        return math.ceil(round(price_cents / self.price_adjustment_factor, 6)) / 100.0
+
     def _get_nm_price(self, card_data: dict, finish: str) -> float | None:
         field_map = {
             "NF": "price_cents_nm",
@@ -381,7 +405,7 @@ class SimpleManaPoolPricer:
         if price_cents is None:
             return None
 
-        return float(price_cents) / 100.0 / self.price_adjustment_factor
+        return self._remove_fee(price_cents)
 
     def _get_lp_plus_price(self, card_data: dict, finish: str) -> float | None:
         field_map = {
@@ -397,7 +421,7 @@ class SimpleManaPoolPricer:
         if price_cents is None:
             return None
 
-        return float(price_cents) / 100.0 / self.price_adjustment_factor
+        return self._remove_fee(price_cents)
 
     def _get_general_price(self, card_data: dict, finish: str) -> float | None:
         if finish == "NF":
@@ -413,7 +437,7 @@ class SimpleManaPoolPricer:
         if price_cents is None:
             return None
 
-        return float(price_cents) / 100.0 / self.price_adjustment_factor
+        return self._remove_fee(price_cents)
 
     def apply_updates(self, updates: list[dict[str, Any]]) -> bool:
         if not updates:
@@ -489,7 +513,8 @@ class SimpleManaPoolPricer:
                     "condition_id": update["condition_id"],
                     "language_id": update["language_id"],
                     "price_cents": update["price_cents"],
-                    "quantity": update["quantity"],
+                    # Null keeps the current quantity, so a sale during the run is safe.
+                    "quantity": None,
                 }
             )
 
@@ -670,15 +695,14 @@ class SimpleManaPoolPricer:
         # Also print a small sample of the failed batch to the log for quick inspection
         try:
             logger.info(
-                f"{'Scryfall/Product ID':<40} {'Finish':<6} {'Price':>10} {'Qty':>6}"
+                f"{'Scryfall/Product ID':<40} {'Finish':<6} {'Price':>10}"
             )
             logger.info("-" * 70)
             for entry in batch[:limit]:
                 sid = entry.get("scryfall_id") or entry.get("product_id") or "-"
                 finish = entry.get("finish_id", "-")
                 price = entry.get("price_cents", 0) / 100.0
-                qty = entry.get("quantity", 0)
-                logger.info(f"{sid:<40} {finish:<6} ${price:>9.2f} {qty:>6}")
+                logger.info(f"{sid:<40} {finish:<6} ${price:>9.2f}")
 
             if len(batch) > limit:
                 logger.info(f"... and {len(batch) - limit:,} more")

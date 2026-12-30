@@ -6,6 +6,7 @@
     "pricing": {
       "dry_run": "When true, shows what changes would be made without actually updating prices. Keep as true for testing",
       "strategy": "Pricing strategy: 'lp_plus' (conservative, recommended), 'nm_with_floor' (safest - uses NM but won't go below LP+), 'average' (balanced - average of NM and LP+), 'nm_only' (aggressive - uses only NM price), 'general_low' (most competitive - uses general market price)",
+      "condition_percent": "Percentage of the strategy price for each condition. Example: HP 55.0 means a Heavily Played card gets 55% of the strategy price.",
       "lp_floor_percent": "LP+ floor percentage. 100.0 = strict floor (never go below LP+ price). Lower values allow prices below LP+.",
       "min_price": "Minimum price in dollars. Prices will never be set below this value.",
       "max_reduction_percent": "Maximum price drop per run (%). Prevents large price drops in a single update. Example: 5.0 means prices can drop at most 5% per run.",
@@ -18,6 +19,13 @@
   "pricing": {
     "dry_run": true,
     "strategy": "lp_plus",
+    "condition_percent": {
+      "NM": 100.0,
+      "LP": 100.0,
+      "MP": 95.0,
+      "HP": 55.0,
+      "DMG": 40.0
+    },
     "lp_floor_percent": 100.0,
     "min_price": 0.01,
     "max_reduction_percent": 5.0,

@@ -1,243 +1,101 @@
-# Simple ManaPool Repricer
+# Simple Mana Pool repricer
 
-Automatically update your ManaPool inventory prices based on current market data.
+A Python script that reprices your Mana Pool singles from Mana Pool's own market prices. It shows a preview first and changes nothing until you turn off dry run and type `yes`.
 
-## What This Does
-
-This script connects to your ManaPool account and automatically updates the
-prices of all cards in your inventory based on current market prices. It's
-designed to help you stay competitive without manually checking and updating
-prices.
-
-## Prerequisites
-
-### 1. Install Python
-
-If you don't have Python installed:
-
-- **Windows**: Download from
-  [python.org](https://www.python.org/downloads/)
-  - During installation, check the box that says "Add Python to PATH"
-- **Mac**: Usually pre-installed. If not, download from
-  [python.org](https://www.python.org/downloads/)
-- **Linux**: Usually pre-installed. If not, use your package manager
-  (e.g., `sudo apt install python3`)
-
-To verify Python is installed, open a terminal/command prompt and type:
-
-```bash
-python --version
+```text
+Card                                    Set      Current       New    Change
+--------------------------------------------------------------------------------
+Lightning Bolt                           M11    $     1.50 $     1.73     +0.23 (+15.3%)
+Counterspell                             MH2    $     3.00 $     2.85     -0.15 (-5.0%)
 ```
 
-or
+## Before you use it
 
-```bash
-python3 --version
-```
+- **Played cards get a percentage of the strategy price.** The defaults are 95% for Moderately Played, 55% for Heavily Played and 40% for Damaged. Check that these percentages agree with your own prices.
+- **Only price drops have a limit.** A price can rise by any amount in one run.
+- **Very low prices do not drop with the default limit.** At $0.09 or less, a 5% drop rounds back to the same price.
 
-You should see something like `Python 3.11.0` or similar.
+## Install
 
-### 2. Get Your ManaPool API Credentials
+You need a Mana Pool seller account and [Python](https://www.python.org/downloads/) 3.10 or later. In the Windows installer, select "Add Python to PATH".
 
-You need two things from your ManaPool account:
-
-- Your email address
-- An API access token
-
-To get your API token, log into your ManaPool account and navigate to
-<https://manapool.com/seller/integrations/manapool-api>
-
-## Installation
-
-1. **Download or clone this project** to your computer
-
-2. **Open a terminal/command prompt** in the project folder
-
-3. **Install the required Python packages** by running:
-
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-   If that doesn't work, try:
+1. Download or clone this repository, then open a terminal in its folder.
+2. Install the packages:
 
    ```bash
    python -m pip install -r requirements.txt
    ```
 
-   or on Mac/Linux:
-
-   ```bash
-   python3 -m pip install -r requirements.txt
-   ```
-
-## Configuration
-
-Before running the script, you need to configure your settings and add your
-ManaPool credentials.
-
-### 1. Configure API Credentials (.env file)
-
-1. **Copy the example environment file**:
+3. Copy the example credentials file. On Windows, use `copy` instead of `cp`.
 
    ```bash
    cp .env.example .env
    ```
 
-   On Windows (PowerShell):
-
-   ```powershell
-   Copy-Item .env.example .env
-   ```
-
-   On Windows (Command Prompt):
-
-   ```cmd
-   copy .env.example .env
-   ```
-
-2. **Edit the `.env` file** and add your ManaPool credentials:
+4. Get an API token from <https://manapool.com/seller/integrations/manapool-api>.
+5. Write your email address and token in `.env`:
 
    ```text
    API_EMAIL=your-email@example.com
    API_TOKEN=your-access-token-here
    ```
 
-   Replace `your-email@example.com` with your actual ManaPool email and
-   `your-access-token-here` with your actual API token.
+Git ignores `.env`, so your token stays out of your commits.
 
-   **Important**: The `.env` file is already in `.gitignore` and will not be
-   committed to version control. This keeps your credentials safe.
+## Use
 
-### 2. Configure Pricing Settings (config.json)
-
-The `config.json` file contains all the pricing settings. You can edit it
-with any text editor:
-
-```json
-{
-  "api": {
-    "base_url": "https://manapool.com/api/v1"
-  },
-  "pricing": {
-    "dry_run": true,
-    "strategy": "lp_plus",
-    "lp_floor_percent": 100.0,
-    "min_price": 0.01,
-    "max_reduction_percent": 5.0,
-    "price_adjustment_factor": 1.042
-  }
-}
-```
-
-**Key settings**:
-
-- `dry_run` - When `true`, the script will show you what changes it would
-  make without actually updating your prices. **Keep this as `true` for your
-  first run!**
-- `strategy` - Choose how prices are calculated:
-  - `"lp_plus"` - Conservative pricing (recommended for most users)
-  - `"nm_with_floor"` - Uses NM price but won't go below LP+ (safest)
-  - `"average"` - Average of NM and LP+ prices
-  - `"nm_only"` - Uses only NM price (more aggressive)
-  - `"general_low"` - Uses general market price (most competitive)
-- `lp_floor_percent` - LP+ floor percentage (100 = strict floor)
-- `min_price` - Minimum price in dollars
-- `max_reduction_percent` - Maximum price drop per run (%)
-- `price_adjustment_factor` - API prices are multiplied by this factor
-
-## Running the Script
-
-1. **Open a terminal/command prompt** in the project folder
-
-2. **Run the script**:
+1. Run the script. Dry run is on by default, so this run only shows a preview.
 
    ```bash
    python repricer.py
    ```
 
-   If that doesn't work, try:
+2. Read the preview and the `price_updates_*.json` report.
+3. To apply the prices, set `"dry_run": false` in `config.json` and run the script again.
+4. Type `yes` when the script asks you to confirm.
 
-   ```bash
-   python3 repricer.py
-   ```
+If `python` does not work on macOS or Linux, use `python3`.
 
-3. **Review the output**:
+## Settings
 
-   - The script will show you what it's doing step by step
-   - It will display a preview of price changes
-   - If `DRY_RUN = True`, it won't actually change anything
+The settings are in the `pricing` section of `config.json`.
 
-4. **Apply changes** (when ready):
-   - Set `"dry_run": false` in `config.json`
-   - Run the script again
-   - When prompted, type `yes` to confirm the changes
+| Setting | Default | What it does |
+|---|---|---|
+| `dry_run` | `true` | Shows the changes but does not apply them |
+| `strategy` | `lp_plus` | Selects the source price (see the next table) |
+| `condition_percent` | NM 100, LP 100, MP 95, HP 55, DMG 40 | Sets the percentage of the strategy price for each condition |
+| `lp_floor_percent` | `100.0` | Sets the lowest price for `nm_with_floor`, as a percentage of the LP+ price |
+| `min_price` | `0.01` | Sets the lowest price in dollars |
+| `max_reduction_percent` | `5.0` | Limits how far a price can drop in one run |
+| `price_adjustment_factor` | `1.042` | Divides each Mana Pool price to remove the markup for singles fees |
 
-## What to Expect
+| Strategy | Price |
+|---|---|
+| `lp_plus` | The LP+ price (Lightly Played or better) |
+| `nm_only` | The Near Mint price |
+| `nm_with_floor` | The Near Mint price, but not below the LP+ floor |
+| `average` | The average of the Near Mint and LP+ prices |
+| `general_low` | The lowest price in any condition. `condition_percent` does not apply to it. |
 
-The script will:
+The script uses `nm_with_floor` if it does not recognize the strategy name. It applies `condition_percent` to the strategy price, then `min_price`, then `max_reduction_percent`.
 
-1. Fetch your inventory from ManaPool
-2. Get current market prices
-3. Calculate new prices based on your settings
-4. Show you a preview of all changes
-5. Ask for confirmation before applying (if not in dry-run mode)
-6. Save a detailed report to a JSON file
+With `nm_only`, `nm_with_floor` or `average`, a Lightly Played card starts from a price that includes Near Mint. To list Lightly Played cards for less, lower the `LP` percentage.
 
-## Safety Features
+## Files that the script writes
 
-- **Dry Run Mode**: Test the script without making any changes
-- **Maximum Reduction Cap**: Limits how much prices can drop in a single run
-  (default: 5%)
-- **Minimum Price**: Prevents prices from going below a certain amount
-  (default: $0.01)
-- **Confirmation Required**: You must type "yes" to apply changes
+- `price_updates_YYYYMMDD_HHMMSS.json` lists each price change. The script writes it after every run that finds changes, including dry runs.
+- `failed_batches/` holds the data and the error for an update that Mana Pool rejects.
 
-## Troubleshooting
+The script sends updates in batches of 1,500. If a batch fails, the script stops, but the earlier batches stay applied.
 
-### "Python is not recognized"
+## Fix common errors
 
-- Make sure Python is installed and added to your PATH
-- Try using `python3` instead of `python`
+- `Missing API Credentials`: make sure that `.env` is in the same folder as `repricer.py` and has both values.
+- `config.json not found` or `Invalid config.json`: restore `config.json` from this repository.
+- `Failed to fetch inventory`: check your email address and token.
+- `ModuleNotFoundError`: run the install command again.
 
-### "Module not found" errors
+## License
 
-- Make sure you ran `pip install -r requirements.txt`
-- Try: `python -m pip install --upgrade pip` then install again
-
-### "Configuration Error - Missing API Credentials"
-
-- Make sure you created a `.env` file (copy from `.env.example`)
-- Make sure you set `API_EMAIL` and `API_TOKEN` in your `.env` file
-- Check that there are no extra spaces or quotes around your credentials in
-  `.env`
-- Make sure the `.env` file is in the same directory as `repricer.py`
-
-### "Configuration Error - config.json not found"
-
-- Make sure `config.json` exists in the project directory
-- If it's missing, create it using the example structure shown in the
-  Configuration section
-
-### Script runs but shows "No price data" for all cards
-
-- Check that your API token is valid and has the correct permissions
-- Verify your ManaPool account has inventory items
-
-## Files Created
-
-The script creates a JSON report file each time it runs:
-
-- `price_updates_YYYYMMDD_HHMMSS.json` - Contains detailed information about
-  all price changes
-
-## Need Help?
-
-If you encounter issues:
-
-1. Make sure all prerequisites are installed correctly
-2. Verify your API credentials are correct in the `.env` file
-3. Make sure `config.json` exists and is valid JSON
-4. Try running with `"dry_run": true` in `config.json` first to see what would
-   happen
-5. Check the error messages - they usually tell you what's wrong
+[MIT](LICENSE)
