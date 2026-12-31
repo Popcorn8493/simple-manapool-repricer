@@ -205,6 +205,39 @@ class SimpleManaPoolPricer:
         logger.info("")
         return price_index
 
+    def fetch_language_prices(self) -> dict[tuple[str, str, str], dict[str, float]]:
+        """
+        Fetch the lowest listed price in dollars for each condition of non-English cards.
+
+        The singles export has one price per printing, and it is the English price if
+        there is one. The variants export has each language, and it excludes the buyer fee.
+        """
+        logger.info("  Fetching prices for non-English cards...")
+
+        try:
+            response: requests.Response = self.session.get(
+                f"{self.base_url}/prices/variants", timeout=120
+            )
+            response.raise_for_status()
+            variants = response.json().get("data", [])
+        except requests.exceptions.RequestException as e:
+            logger.error(f"Failed to fetch non-English prices: {e}")
+            sys.exit(1)
+
+        prices: dict[tuple[str, str, str], dict[str, float]] = {}
+        for variant in variants:
+            if variant["language_id"] == "EN" or not variant["scryfall_id"]:
+                continue
+            key = (variant["scryfall_id"], variant["language_id"], variant["finish_id"])
+            by_condition = prices.setdefault(key, {})
+            condition = variant["condition_id"]
+            price = variant["low_price"] / 100.0
+            by_condition[condition] = min(price, by_condition.get(condition, price))
+
+        logger.info(f"  Indexed {len(prices):,} non-English entries")
+        logger.info("")
+        return prices
+
     def calculate_new_price(
         self,
         current_price: float,
@@ -271,7 +304,10 @@ class SimpleManaPoolPricer:
         return new_price, reason
 
     def process_inventory(
-        self, inventory: list[dict[str, Any]], price_data: dict[str, dict[str, Any]]
+        self,
+        inventory: list[dict[str, Any]],
+        price_data: dict[str, dict[str, Any]],
+        language_prices: dict[tuple[str, str, str], dict[str, float]],
     ) -> list[dict[str, Any]]:
         """Process inventory and calculate new prices."""
         logger.info("[3/4] Processing inventory and calculating new prices...")
@@ -299,20 +335,23 @@ class SimpleManaPoolPricer:
 
                 scryfall_id = single.get("scryfall_id")
                 product_id = product.get("id")
+                finish = single.get("finish_id", "NF")
+                condition = single.get("condition_id", "NM")
+                language = single.get("language_id", "EN")
 
                 card_data = None
-                if scryfall_id:
-                    card_data = price_data.get(scryfall_id)
-                if not card_data and product_id:
-                    card_data = price_data.get(product_id)
+                if language != "EN":
+                    card_data = language_prices.get((scryfall_id, language, finish))
+                else:
+                    if scryfall_id:
+                        card_data = price_data.get(scryfall_id)
+                    if not card_data and product_id:
+                        card_data = price_data.get(product_id)
 
                 if not card_data:
                     stats["no_data"] += 1
                     continue
 
-                finish = single.get("finish_id", "NF")
-                condition = single.get("condition_id", "NM")
-                language = single.get("language_id", "en")
                 name = single.get("name", "Unknown")
                 set_code = single.get("set", "???")
 
@@ -323,9 +362,16 @@ class SimpleManaPoolPricer:
                     stats["no_data"] += 1
                     continue
 
-                nm_price = self._get_nm_price(card_data, finish)
-                lp_plus_price = self._get_lp_plus_price(card_data, finish)
-                general_price = self._get_general_price(card_data, finish)
+                if language != "EN":
+                    nm_price = card_data.get("NM")
+                    lp_plus_price = min(
+                        (card_data[c] for c in ("NM", "LP") if c in card_data), default=None
+                    )
+                    general_price = min(card_data.values())
+                else:
+                    nm_price = self._get_nm_price(card_data, finish)
+                    lp_plus_price = self._get_lp_plus_price(card_data, finish)
+                    general_price = self._get_general_price(card_data, finish)
 
                 new_price, reason = self.calculate_new_price(
                     current_price, condition, nm_price, lp_plus_price, general_price
@@ -733,7 +779,12 @@ class SimpleManaPoolPricer:
         try:
             inventory = self.fetch_inventory()
             price_data = self.fetch_prices()
-            updates = self.process_inventory(inventory, price_data)
+            has_non_english = any(
+                ((item.get("product") or {}).get("single") or {}).get("language_id", "EN") != "EN"
+                for item in inventory
+            )
+            language_prices = self.fetch_language_prices() if has_non_english else {}
+            updates = self.process_inventory(inventory, price_data, language_prices)
             success = self.apply_updates(updates)
 
             if updates:

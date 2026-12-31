@@ -12,6 +12,7 @@ Counterspell                             MH2    $     3.00 $     2.85     -0.15 
 ## Before you use it
 
 - **Played cards get a percentage of the strategy price.** The defaults are 95% for Moderately Played, 55% for Heavily Played and 40% for Damaged. Check that these percentages agree with your own prices.
+- **Cards that are not in English use prices for the same language.** If Mana Pool has no price that your strategy can use in that language, the script does not change the card.
 - **Only price drops have a limit.** A price can rise by any amount in one run.
 - **Very low prices do not drop with the default limit.** At $0.09 or less, a 5% drop rounds back to the same price.
 
@@ -68,7 +69,7 @@ The settings are in the `pricing` section of `config.json`.
 | `lp_floor_percent` | `100.0` | Sets the lowest price for `nm_with_floor`, as a percentage of the LP+ price |
 | `min_price` | `0.01` | Sets the lowest price in dollars |
 | `max_reduction_percent` | `5.0` | Limits how far a price can drop in one run |
-| `price_adjustment_factor` | `1.042` | Divides each Mana Pool price to remove the markup for singles fees |
+| `price_adjustment_factor` | `1.042` | Divides each English price to remove the markup for singles fees. Prices for other languages do not include the markup. |
 
 | Strategy | Price |
 |---|---|
